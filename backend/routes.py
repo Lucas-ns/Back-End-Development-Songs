@@ -5,6 +5,7 @@ import pymongo
 from flask import jsonify, request, make_response, abort, url_for  # noqa; F401
 from pymongo import MongoClient
 from bson import json_util
+from bson.json_util import dumps
 from pymongo.errors import OperationFailure
 from pymongo.results import InsertOneResult
 from bson.objectid import ObjectId
@@ -51,3 +52,72 @@ def parse_json(data):
 ######################################################################
 # INSERT CODE HERE
 ######################################################################
+
+@app.route("/health")
+def health():
+    return {"status": "OK"}
+
+@app.route("/count")
+def count():
+    """return length of data"""
+    count = db.songs.count_documents({})
+
+    return {"count": count}, 200
+
+
+@app.route("/song")
+def songs():
+    songs = dumps(list(db.songs.find({})))
+    return {"songs": songs}
+
+@app.route("/song/<int:id>")
+def get_song_by_id(id):
+    song = db.songs.find_one({"id": id})
+    if song:
+        return dumps(song)
+
+    return {"message": "song with id not found"}, 404
+
+
+@app.route("/song", methods=["POST"])
+def create_song():
+    new_song = request.get_json()
+    songs = db.songs.find({})
+    for song in songs:
+        if new_song['id'] == song['id']:
+            return {"Message": f"song with id {song['id']} already present"}, 302
+    
+    result = db.songs.insert_one(new_song)
+
+    return jsonify({"inserted id": {"$oid": str(result.inserted_id)}}), 200
+
+@app.route("/song/<int:id>", methods=["PUT"])
+def update_song(id):
+    song = db.songs.find_one({"id": id})
+    update_data = request.get_json()
+
+    if song:
+        result = db.songs.update_one({"id": id}, {"$set": update_data})
+        if result.modified_count == 0:
+            return jsonify({"message":"song found, but nothing updated"})
+        
+        updated_song = db.songs.find_one({"id": id})
+        updated_song['_id'] = str(updated_song['_id'])
+        return jsonify(updated_song)
+
+    return {"message": "song with id not found"}, 404
+
+
+
+@app.route("/song/<int:id>", methods=["DELETE"])
+def delete_song(id):
+    song = db.songs.find_one({"id": id})
+
+    if song:
+        deleted_song = db.songs.delete_one({"id": id})
+        if deleted_song.deleted_count == 0:
+            return jsonify({"message": "song not found"}), 404
+
+        return "", 204
+
+    return {"message": "song with id not found"}, 404
